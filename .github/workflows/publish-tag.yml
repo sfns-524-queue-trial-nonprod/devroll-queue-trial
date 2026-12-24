@@ -1,0 +1,278 @@
+name: Publish tagged package
+
+on:
+  push:
+    tags:
+      - 'devroll-v*.*.*'
+      - 'diffpanel-v*.*.*'
+      - 'diffpanel-generation-v*.*.*'
+      - 'diffpanel-git-v*.*.*'
+      - 'diffpanel-presentation-v*.*.*'
+      - 'diffpanel-storage-v*.*.*'
+      - 'diffpanel-cli-v*.*.*'
+      - 'iterbar-core-v*.*.*'
+      - 'iterbar-cli-v*.*.*'
+      - 'iterbar-variants-v*.*.*'
+      - 'iterbar-controls-v*.*.*'
+      - 'iterbar-bar-v*.*.*'
+      - 'iterbar-vite-v*.*.*'
+      - 'iterbar-react-v*.*.*'
+      - 'iterbar-svelte-v*.*.*'
+      - 'iterbar-v*.*.*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing release tag in the form <package-slug>-v<version>'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+    outputs:
+      npm_tag: ${{ steps.resolve.outputs.npm_tag }}
+
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+
+      - name: Require the run to belong to the release tag commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_commit="$(git rev-parse --verify "${GITHUB_SHA}^{commit}")"
+          if [[ "${GITHUB_REF}" != "refs/tags/${RELEASE_TAG}" || "${run_commit}" != "$(git rev-parse HEAD)" ]]; then
+            echo "This run's ref/commit (${GITHUB_REF} at ${run_commit}) is not the checked-out release tag ${RELEASE_TAG}. Dispatch on the tag (gh workflow run publish-tag.yml --ref ${RELEASE_TAG} -f release_tag=${RELEASE_TAG}) or push the tag again, so npm provenance records the commit that is published." >&2
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22.13.0
+          package-manager-cache: false # pnpm is installed in the next step
+          registry-url: https://registry.npmjs.org
+
+      - name: Install pinned package manager
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+
+      - name: Resolve publish target
+        id: resolve
+        run: node ./scripts/resolve-release-tag.mjs "${RELEASE_TAG}"
+
+      - name: Verify checked out tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
+
+      - name: Require the workspace packages it depends on on npm at its version
+        if: steps.resolve.outputs.pkg_name == 'iterbar' || startsWith(steps.resolve.outputs.pkg_name, '@iterbar/') || steps.resolve.outputs.pkg_name == '@diffpanel/cli'
+        shell: bash
+        env:
+          PACKAGE_PATH: ${{ steps.resolve.outputs.pkg_path }}
+          PACKAGE_VERSION: ${{ steps.resolve.outputs.pkg_version }}
+        # Every Iterbar package is released at one version, and pnpm packs a workspace reference as that exact version
+        # (iterbar also runs @iterbar/cli, its optional peer, at its own version). So each workspace package it depends
+        # on, or names as a peer, must be at this version and already on npm: release them first, in the order
+        # core, cli, variants, controls, bar, then vite, react and svelte, then iterbar (products/iterbar/RELEASE-FIRST-PUBLISH.md).
+        # @diffpanel/cli pins diffpanel the same way (diffpanel's command runs @diffpanel/cli at its own version), so
+        # diffpanel is released first at the same version, then @diffpanel/cli.
+        run: |
+          set -euo pipefail
+          # A separate assignment, so set -e stops the step if node fails instead of iterating over nothing.
+          dependency_list="$(node -e '
+            const manifest = require(require("node:path").resolve(process.argv[1], "package.json"));
+            for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
+              for (const [name, range] of Object.entries(manifest[field] ?? {})) {
+                if (String(range).startsWith("workspace:")) console.log(name);
+              }
+            }' "${PACKAGE_PATH}")"
+          dependencies=()
+          if [[ -n "${dependency_list}" ]]; then
+            mapfile -t dependencies <<< "${dependency_list}"
+          fi
+          for name in ${dependencies[@]+"${dependencies[@]}"}; do
+            path="$(node -e '
+              const targets = require("./release-packages.json");
+              const target = targets.find((candidate) => candidate.name === process.argv[1]);
+              if (!target) { console.error(process.argv[1] + " is not a release target"); process.exit(1); }
+              console.log(target.path);' "${name}")"
+            local_version="$(node -p 'require(process.argv[1]).version' "./${path}/package.json")"
+            if [[ "${local_version}" != "${PACKAGE_VERSION}" ]]; then
+              echo "${name} is ${local_version} at this tag; ${PACKAGE_VERSION} needs the same version." >&2
+              exit 1
+            fi
+            published="$(npm view "${name}@${PACKAGE_VERSION}" version 2>/dev/null || true)"
+            if [[ "${published}" != "${PACKAGE_VERSION}" ]]; then
+              slug="$(node -p 'require("./release-packages.json").find((target) => target.name === process.argv[1]).slug' "${name}")"
+              echo "${name}@${PACKAGE_VERSION} is not on npm yet. Release it first (tag ${slug}-v${PACKAGE_VERSION}), then this tag." >&2
+              exit 1
+            fi
+          done
+
+      - name: Install locked dependencies without lifecycle scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Lint source and release scripts
+        run: pnpm lint
+
+      - name: Build audited native dependencies
+        run: pnpm rebuild esbuild
+
+      - name: Build storage native dependency
+        if: steps.resolve.outputs.pkg_name == '@diffpanel/storage' || steps.resolve.outputs.pkg_name == '@diffpanel/cli'
+        run: pnpm --filter @diffpanel/storage rebuild better-sqlite3
+
+      - name: Build package
+        env:
+          PACKAGE_PATH: ${{ steps.resolve.outputs.pkg_path }}
+        # The braces make pnpm read the selector as a directory, so the trailing ... also selects the workspace
+        # packages it depends on (and builds them first); "./dir..." would select the package alone.
+        run: pnpm --filter "{./${PACKAGE_PATH}}..." build
+
+      - name: Test package
+        env:
+          PACKAGE_PATH: ${{ steps.resolve.outputs.pkg_path }}
+        run: pnpm --filter "./${PACKAGE_PATH}" test
+
+      - name: Pack package
+        id: pack
+        working-directory: ${{ steps.resolve.outputs.pkg_path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pack_dir="${RUNNER_TEMP}/diffpanel-pack"
+          mkdir -p "${pack_dir}"
+          if grep -q '"workspace:' package.json; then
+            # A package with workspace references (iterbar pins @iterbar/core, the CLI bundles it, and the framework
+            # packages depend on one another): pnpm writes their versions into the packed manifest, where npm pack
+            # would leave the workspace references.
+            pnpm pack --pack-destination "${pack_dir}" --json
+          else
+            npm pack --pack-destination "${pack_dir}" --json
+          fi
+          mapfile -t tarballs < <(find "${pack_dir}" -maxdepth 1 -type f -name '*.tgz' -print)
+          if [[ ${#tarballs[@]} -ne 1 ]]; then
+            echo "Expected exactly one package tarball, found ${#tarballs[@]}" >&2
+            exit 1
+          fi
+          echo "tarball=${tarballs[0]}" >> "${GITHUB_OUTPUT}"
+
+      - name: Verify clean external install
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture_dir="$(mktemp -d)"
+          cd "${fixture_dir}"
+          npm init --yes >/dev/null
+          npm install --ignore-scripts --package-lock=false "${{ steps.pack.outputs.tarball }}"
+          if [[ "${{ steps.resolve.outputs.pkg_name }}" == "@diffpanel/storage" || "${{ steps.resolve.outputs.pkg_name }}" == "@diffpanel/cli" ]]; then
+            npm rebuild better-sqlite3
+          fi
+          installed="node_modules/${{ steps.resolve.outputs.pkg_name }}/package.json"
+          if grep -q '"workspace:' "${installed}"; then
+            echo "The packed manifest still names a workspace package" >&2
+            exit 1
+          fi
+          if [[ "${{ steps.resolve.outputs.pkg_name }}" == "@iterbar/cli" ]]; then
+            # The Iterbar CLI has no root export: run its command instead.
+            node node_modules/@iterbar/cli/dist/cli.js --help
+          elif [[ "${{ steps.resolve.outputs.pkg_name }}" == "iterbar" ]]; then
+            # The contracts import, without installing the CLI or its dependencies; the command then fetches the CLI
+            # (released first, at this version) from npm and runs it.
+            node --input-type=module --eval 'const m = await import("iterbar"); if (typeof m.parseMessage !== "function") throw new Error("iterbar does not export @iterbar/core")'
+            for name in @iterbar/cli ws @modelcontextprotocol/sdk; do
+              if [[ -e "node_modules/${name}" ]]; then
+                echo "Installing iterbar must not install ${name}" >&2
+                exit 1
+              fi
+            done
+            node node_modules/iterbar/bin/iterbar.mjs --help | grep -q 'Usage: iterbar <command>'
+          elif [[ "${{ steps.resolve.outputs.pkg_name }}" == "@diffpanel/cli" ]]; then
+            # The Diffpanel CLI has no root export: run its command, then diffpanel's command (installed with it, as
+            # its dependency), which runs this copy.
+            version="${{ steps.resolve.outputs.pkg_version }}"
+            test "$(node node_modules/@diffpanel/cli/dist/index.js --version)" = "${version}"
+            node node_modules/@diffpanel/cli/dist/index.js --help | grep -q 'Usage: diffpanel'
+            DIFFPANEL_HOME="${fixture_dir}/diffpanel-home" node node_modules/@diffpanel/cli/dist/index.js doctor
+            test "$(node node_modules/diffpanel/bin/diffpanel.mjs --version)" = "${version}"
+          elif [[ "${{ steps.resolve.outputs.pkg_name }}" == "diffpanel" ]]; then
+            # The schemas import, without installing the CLI or its dependencies. Its command runs @diffpanel/cli at
+            # this version, which is released after it (the CLI pins diffpanel), so it is not run here.
+            node --input-type=module --eval 'const m = await import("diffpanel"); if (typeof m.validateGeneratedReview !== "function") throw new Error("diffpanel does not export validateGeneratedReview")'
+            for name in @diffpanel commander better-sqlite3; do
+              if [[ -e "node_modules/${name}" ]]; then
+                echo "Installing diffpanel must not install ${name}" >&2
+                exit 1
+              fi
+            done
+            test -x node_modules/diffpanel/bin/diffpanel.mjs
+          elif [[ "${{ steps.resolve.outputs.pkg_name }}" == "@iterbar/vite" ]]; then
+            # npm installs the vite peer; the plugin factory returns the Vite plugin.
+            node --input-type=module --eval 'const { iterbar } = await import("@iterbar/vite"); if (iterbar().name !== "iterbar") throw new Error("@iterbar/vite does not return its plugin")'
+          elif [[ "${{ steps.resolve.outputs.pkg_name }}" == "@iterbar/svelte" ]]; then
+            # Svelte components ship as .svelte source for the app's compiler: import the package by name through its
+            # export map, compiling each component it reaches with the svelte peer npm installed.
+            node "${GITHUB_WORKSPACE}/scripts/verify-svelte-entry.mjs" "${fixture_dir}"
+          else
+            node --input-type=module --eval 'await import(process.argv[1])' "${{ steps.resolve.outputs.pkg_name }}"
+          fi
+
+      - name: Hand the package to the publish job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-package
+          path: ${{ steps.pack.outputs.tarball }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Setup npm with trusted publishing
+        run: npm install --global npm@11.21.0 --ignore-scripts --registry=https://registry.npmjs.org
+
+      - name: Download the package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package
+
+      - name: Publish package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t tarballs < <(find "${RUNNER_TEMP}/npm-package" -maxdepth 1 -type f -name '*.tgz')
+          if [[ ${#tarballs[@]} -ne 1 ]]; then
+            echo "Expected exactly one package tarball, found ${#tarballs[@]}" >&2
+            exit 1
+          fi
+          npm publish "${tarballs[0]}" --access public --tag "${NPM_TAG}"
+        env:
+          NPM_TAG: ${{ needs.build.outputs.npm_tag }}
