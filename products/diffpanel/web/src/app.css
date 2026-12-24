@@ -1,0 +1,179 @@
+/* Devroll look: Iterbar's tokens (products/iterbar/bar) and the 21n typeface, Twenty One Native. Ported from the approved mockup. */
+:root {
+  color-scheme: light;
+  --dp-bg: hsl(0 0% 99%);
+  --dp-surface: hsl(0 0% 97%);
+  --dp-sunken: hsl(40 14% 95%);
+  --dp-card: #fff;
+  --dp-fg: hsl(0 0% 20%);
+  --dp-strong: hsl(0 0% 9%);
+  --dp-muted: hsl(0 0% 42%);
+  --dp-faint: hsl(0 0% 42%); /* At least 4.5:1 on the standard light surfaces, including sunken and hover. */
+  --dp-border: hsl(45 17% 91%);
+  --dp-border-strong: hsl(45 8% 82%);
+  --dp-hover: hsl(0 0% 94%);
+  --dp-accent: hsl(239 55% 58%);
+  --dp-accent-soft: hsl(245 59% 94%);
+  --dp-accent-fg: hsl(0 0% 99%);
+  --dp-ok: hsl(151 66% 36%);
+  --dp-ok-text: hsl(151 66% 26%);
+  --dp-ok-soft: hsl(151 50% 93%);
+  --dp-danger: hsl(0 72% 56%);
+  --dp-danger-text: hsl(0 60% 44%);
+  --dp-danger-soft: hsl(0 80% 96%);
+  --dp-warn: rgb(196 128 30);
+  --dp-warn-text: rgb(150 92 20);
+  --dp-warn-soft: hsl(38 90% 94%);
+  --dp-info-soft: hsl(215 80% 95%);
+  --dp-info-text: hsl(215 60% 40%);
+  --dp-later: hsl(270 40% 52%);
+  --dp-later-soft: hsl(270 60% 96%);
+  --dp-shadow: 0 10px 32px rgba(15, 20, 30, 0.12), 0 1px 3px rgba(15, 20, 30, 0.08);
+  --dp-shadow-sm: 0 1px 2px rgba(15, 20, 30, 0.06);
+  --dp-radius: 8px;
+  --dp-font: "Twenty One Native", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --dp-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --dp-text-xs: 12px;
+  --dp-text-sm: 13px;
+  --dp-text: 14px;
+  --dp-add-bg: hsl(140 60% 92%);
+  --dp-add-fg: hsl(140 50% 22%);
+  --dp-del-bg: hsl(0 80% 95%);
+  --dp-del-fg: hsl(0 55% 35%);
+  /* Width of the coloured bar at the start of added and removed diff lines; 0 draws no bar. */
+  --dp-diff-bar: 0px;
+  /* Text and icons on a filled status colour (decision buttons, ticks, list marks). */
+  --dp-on-fill: hsl(0 0% 100%);
+  --dp-ok-border: hsl(151 40% 80%);
+  --dp-warn-border: hsl(38 70% 75%);
+  --dp-warn-strong: hsl(30 70% 26%);
+  --dp-highlight: hsl(48 100% 88% / .7);
+  --dp-scrim: rgb(15 20 30 / .28);
+  --dp-toast-bg: hsl(0 0% 9%);
+  --dp-toast-fg: hsl(0 0% 99%);
+  --dp-stripe: rgb(0 0 0 / .022);
+  --dp-shadow-up: 0 -10px 16px -12px rgba(15, 20, 30, .12);
+  --dp-drop: 0 2px 4px rgb(15 20 30 / .12);
+}
+
+/*
+ * Dark: the Graphite palette, neutral near-black with the highest contrast; added and removed diff lines carry a
+ * 3px coloured bar at the line start. The same tokens as light, so every surface follows once `data-theme="dark"`
+ * is set on the root (see theme/appearance.ts). Values are named for the @21n/theme roles they stand in for, so they
+ * can point at UIfn's scheme variables if Diffpanel adopts them.
+ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --dp-bg: hsl(240 5% 7%);
+  --dp-surface: hsl(240 5% 9.5%);
+  --dp-card: hsl(240 5% 11%);
+  --dp-sunken: hsl(240 5% 13%);
+  --dp-hover: hsl(240 5% 16%);
+  --dp-fg: hsl(0 0% 85%);
+  --dp-strong: hsl(0 0% 98%);
+  --dp-muted: hsl(0 0% 67%);
+  --dp-faint: hsl(0 0% 63%);
+  --dp-border: hsl(240 4% 18%);
+  --dp-border-strong: hsl(240 4% 27%);
+  --dp-accent: hsl(235 85% 77%);
+  --dp-accent-soft: hsl(238 30% 20%);
+  --dp-accent-fg: hsl(240 5% 7%);
+  --dp-ok: hsl(140 55% 50%);
+  --dp-ok-text: hsl(140 60% 64%);
+  --dp-ok-soft: hsl(140 40% 13%);
+  --dp-ok-border: hsl(140 40% 28%);
+  --dp-danger: hsl(0 85% 66%);
+  --dp-danger-text: hsl(0 90% 76%);
+  --dp-danger-soft: hsl(0 50% 15%);
+  --dp-warn: rgb(230 172 80);
+  --dp-warn-text: rgb(240 194 120);
+  --dp-warn-soft: hsl(36 50% 13%);
+  --dp-warn-border: hsl(36 50% 30%);
+  --dp-warn-strong: rgb(245 210 150);
+  --dp-info-soft: hsl(215 45% 16%);
+  --dp-info-text: hsl(215 85% 78%);
+  --dp-later: hsl(270 70% 78%);
+  --dp-later-soft: hsl(270 35% 17%);
+  --dp-add-bg: hsl(140 45% 12%);
+  --dp-add-fg: hsl(140 55% 72%);
+  --dp-del-bg: hsl(0 55% 14%);
+  --dp-del-fg: hsl(0 85% 80%);
+  --dp-diff-bar: 3px;
+  --dp-on-fill: hsl(240 5% 7%);
+  --dp-highlight: hsl(48 80% 28% / .6);
+  --dp-scrim: rgb(0 0 0 / .55);
+  --dp-toast-bg: hsl(0 0% 96%);
+  --dp-toast-fg: hsl(240 5% 7%);
+  --dp-stripe: rgb(255 255 255 / .025);
+  --dp-shadow: 0 10px 32px rgb(0 0 0 / .55), 0 1px 3px rgb(0 0 0 / .4);
+  --dp-shadow-sm: 0 1px 2px rgb(0 0 0 / .45);
+  --dp-shadow-up: 0 -10px 16px -12px rgb(0 0 0 / .6);
+  --dp-drop: 0 2px 6px rgb(0 0 0 / .5);
+}
+
+/* Pre-2024 browsers do not inherit custom properties into ::backdrop, so mirror --dp-scrim directly. */
+dialog::backdrop { --dp-scrim: rgb(15 20 30 / .28); }
+:root[data-theme="dark"] dialog::backdrop { --dp-scrim: rgb(0 0 0 / .55); }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: var(--dp-text)/1.45 var(--dp-font);
+  color: var(--dp-fg);
+  background: var(--dp-bg);
+  -webkit-font-smoothing: antialiased;
+}
+#app { min-height: 100%; }
+button, input, textarea, select { font: inherit; color: inherit; }
+a { color: var(--dp-accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1, h2, h3, h4 { font-weight: 500; color: var(--dp-strong); margin: 0; letter-spacing: -0.005em; }
+p { margin: 0; }
+code, pre { font-family: var(--dp-mono); font-size: 12px; }
+:focus-visible { outline: 2px solid var(--dp-accent); outline-offset: 2px; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
+  border: 1px solid var(--dp-border-strong); border-radius: 7px; background: var(--dp-card);
+  color: var(--dp-strong); font-size: var(--dp-text-sm); font-weight: 500; cursor: pointer; white-space: nowrap;
+  box-shadow: var(--dp-shadow-sm);
+}
+.btn:hover { background: var(--dp-hover); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--dp-accent); color: var(--dp-accent-fg); border-color: transparent; }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.ghost { border-color: transparent; box-shadow: none; background: transparent; color: var(--dp-muted); }
+.btn.ghost:hover { background: var(--dp-hover); color: var(--dp-strong); }
+.btn.sm { height: 26px; padding: 0 9px; font-size: var(--dp-text-xs); }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 500; background: var(--dp-sunken); color: var(--dp-muted); white-space: nowrap;
+}
+.chip.danger { background: var(--dp-danger-soft); color: var(--dp-danger-text); }
+.chip.warn { background: var(--dp-warn-soft); color: var(--dp-warn-text); }
+.chip.ok { background: var(--dp-ok-soft); color: var(--dp-ok-text); }
+.chip.info { background: var(--dp-info-soft); color: var(--dp-info-text); }
+.chip.later { background: var(--dp-later-soft); color: var(--dp-later); }
+.chip.accent { background: var(--dp-accent-soft); color: var(--dp-accent); }
+
+.muted { color: var(--dp-muted); }
+.faint { color: var(--dp-faint); }
+.mono { font-family: var(--dp-mono); }
+.xs { font-size: var(--dp-text-xs); }
+.sm { font-size: var(--dp-text-sm); }
+.eyebrow { font-size: 11px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--dp-muted); }
+.trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.grow { flex: 1; min-width: 0; }
+
+/* Decision colours, shared by the list, the graph and the timeline. */
+.k-accept { --k: var(--dp-ok); --k-soft: var(--dp-ok-soft); --k-text: var(--dp-ok-text); }
+.k-reject { --k: var(--dp-danger); --k-soft: var(--dp-danger-soft); --k-text: var(--dp-danger-text); }
+.k-later { --k: var(--dp-later); --k-soft: var(--dp-later-soft); --k-text: var(--dp-later); }
+.k-custom { --k: var(--dp-warn); --k-soft: var(--dp-warn-soft); --k-text: var(--dp-warn-text); }
+.k-open { --k: var(--dp-border-strong); --k-soft: var(--dp-card); --k-text: var(--dp-muted); }
+.k-stale { --k: var(--dp-warn); --k-soft: var(--dp-warn-soft); --k-text: var(--dp-warn-text); }
+/* Darkening wash for a badge sitting on a filled decision button. */
+.k-accept, .k-reject, .k-later, .k-custom { --k-wash: rgb(0 0 0 / .2); }
+.icon { flex: none; }

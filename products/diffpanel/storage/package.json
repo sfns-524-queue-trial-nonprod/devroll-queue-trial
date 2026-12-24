@@ -1,0 +1,60 @@
+{
+  "name": "@diffpanel/storage",
+  "version": "0.0.3",
+  "description": "SQLite metadata and immutable content storage for Diffpanel reviews.",
+  "type": "module",
+  "license": "MIT",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./reviews": {
+      "types": "./dist/reviews/index.d.ts",
+      "import": "./dist/reviews/index.js",
+      "default": "./dist/reviews/index.js"
+    }
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/21nCo/devroll.git",
+    "directory": "products/diffpanel/storage"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts src/reviews/index.ts --format esm --dts --sourcemap --external better-sqlite3",
+    "clean": "rm -rf dist coverage",
+    "lint": "eslint src",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cwasm/webp": "0.1.5",
+    "@diffpanel/generation": ">=0.0.1 <0.1.0",
+    "@diffpanel/git": ">=0.0.1 <0.1.0",
+    "@superfunctions/db": "0.4.0",
+    "better-sqlite3": "^12.2.0",
+    "diffpanel": ">=0.0.6 <0.1.0",
+    "jpeg-js": "0.4.4",
+    "kysely": "^0.29.9",
+    "pngjs": "7.0.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.15.30",
+    "@types/pngjs": "^6.0.5",
+    "tsup": "^8.5.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

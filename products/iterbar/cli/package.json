@@ -1,0 +1,58 @@
+{
+  "name": "@iterbar/cli",
+  "version": "0.6.0",
+  "description": "Iterbar command line: the daemon, the MCP server for coding agents, `iterbar init`, and the bundled agent skill. `npx iterbar` runs it.",
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "dist",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "bin": {
+    "iterbar": "./dist/cli.js"
+  },
+  "exports": {
+    "./store": {
+      "types": "./dist/store.d.ts",
+      "import": "./dist/store.js",
+      "default": "./dist/store.js"
+    },
+    "./daemon": {
+      "types": "./dist/daemon.d.ts",
+      "import": "./dist/daemon.js",
+      "default": "./dist/daemon.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/21nCo/devroll.git",
+    "directory": "products/iterbar/cli"
+  },
+  "scripts": {
+    "build": "tsup && node scripts/bundle-skill.mjs",
+    "clean": "rm -rf dist coverage skills",
+    "lint": "eslint src",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ws": "^8.22.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@devroll/local-daemon": "workspace:*",
+    "@iterbar/core": "workspace:*",
+    "@types/node": "^22.15.30",
+    "@types/ws": "^8.18.2",
+    "tsup": "^8.5.0",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.11"
+  }
+}

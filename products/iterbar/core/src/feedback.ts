@@ -1,0 +1,309 @@
+import { z } from "zod";
+import { legacyUpgrade, withLegacyUpgrade } from "./errors.js";
+import { activeVariantSchema, activeVariantsSchema } from "./registry.js";
+import { controlIdSchema } from "./controls.js";
+import { idSchema, pageUrlSchema, schemaVersionSchema, sha256Schema, timestampSchema } from "./primitives.js";
+
+/** Attribute stamped on rendered elements in dev: `data-iterbar-src="src/App.tsx:12:5"`. */
+export const SOURCE_ATTRIBUTE = "data-iterbar-src";
+
+/** Largest attachment the daemon accepts, in bytes (10 MiB). */
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+/** Longest element text excerpt carried by a feedback target. */
+export const MAX_TEXT_EXCERPT_LENGTH = 200;
+
+/** Default evidence window around the moment feedback is sent. */
+export const EVIDENCE_WINDOW_BEFORE_MS = 30_000;
+export const EVIDENCE_WINDOW_AFTER_MS = 5_000;
+
+export const feedbackKindSchema = z.enum(["comment", "choose_variant"]);
+
+/**
+ * `open` until an agent picks it up. `done` closes the thread: the agent made the change or nothing more is needed.
+ * `resolved` is an older name for `done` that agents may still send; the bar shows both as Done. `archived` is set
+ * by the user in the bar, to put a thread away; agents never set it.
+ */
+export const feedbackStatusSchema = z.enum(["open", "working", "needs-info", "done", "resolved", "archived"]);
+
+/** Element bounds in CSS pixels, relative to the top-left corner of the document. */
+export const boundingBoxSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number().nonnegative(),
+  height: z.number().nonnegative(),
+});
+
+// Control characters and the Unicode line and paragraph separators, none of which a source path needs
+// and which `.` in the `data-iterbar-src` parser does not match.
+// eslint-disable-next-line no-control-regex
+const PATH_FORBIDDEN_CHARACTERS = /[\u0000-\u001f\u007f\u2028\u2029]/;
+
+function isRepoRelativePath(value: string): boolean {
+  if (value.startsWith("/") || value.includes("\\") || /^[A-Za-z]:/.test(value)) return false;
+  if (PATH_FORBIDDEN_CHARACTERS.test(value)) return false;
+  return value.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+}
+
+/**
+ * Where an element was written. Line and column are 1-based; the path is relative to the project root, with
+ * `/` separators and no control characters, so every valid location round-trips through `data-iterbar-src`.
+ */
+export const sourceLocationSchema = z.object({
+  path: z.string().min(1).max(1024)
+    .refine(isRepoRelativePath, "must be a project-relative path without '.' or '..' segments or control characters"),
+  line: z.number().int().positive(),
+  column: z.number().int().positive(),
+});
+
+/** The element a piece of feedback is about. */
+export const feedbackTargetSchema = z.object({
+  selector: z.string().min(1).max(2048),
+  textExcerpt: z.string().max(MAX_TEXT_EXCERPT_LENGTH),
+  boundingBox: boundingBoxSchema,
+  sourceLocation: sourceLocationSchema.nullable(),
+});
+
+const attachmentFields = {
+  id: idSchema,
+  byteLength: z.number().int().positive().max(MAX_ATTACHMENT_BYTES),
+  sha256: sha256Schema,
+};
+
+export const screenshotAttachmentSchema = z.object({
+  ...attachmentFields,
+  kind: z.literal("screenshot"),
+  mediaType: z.literal("image/png"),
+});
+
+export const evidenceAttachmentSchema = z.object({
+  ...attachmentFields,
+  kind: z.literal("evidence"),
+  mediaType: z.literal("application/json"),
+});
+
+/** A stored file attached to a feedback item. The file lives under the item's `attachments/` directory. */
+export const attachmentRefSchema = z.discriminatedUnion("kind", [screenshotAttachmentSchema, evidenceAttachmentSchema]);
+
+/** The time span of runtime evidence captured around a piece of feedback. */
+export const evidenceWindowSchema = z.object({
+  start: timestampSchema,
+  end: timestampSchema,
+  eventCount: z.number().int().nonnegative(),
+}).refine((window) => Date.parse(window.start) <= Date.parse(window.end), {
+  path: ["end"],
+  message: "end must not precede start",
+});
+
+/** Stored evidence: the window plus the attachment holding its events. */
+export const evidenceRefSchema = z.object({
+  window: evidenceWindowSchema,
+  attachment: evidenceAttachmentSchema,
+});
+
+export const replyAuthorSchema = z.object({
+  kind: z.enum(["user", "agent"]),
+  name: z.string().min(1).max(100).nullable(),
+});
+
+const isNotBlank = (text: string) => text.trim().length > 0;
+
+const nonBlankText = z.string().max(20_000).refine(isNotBlank, "must not be blank");
+
+export const replySchema = z.object({
+  id: idSchema,
+  author: replyAuthorSchema,
+  text: nonBlankText,
+  createdAt: timestampSchema,
+});
+
+/** Most actions a {@link devStateSchema dev-state snapshot} keeps: the page's latest runs. */
+export const DEV_STATE_ACTION_LIMIT = 20;
+
+/** Most controls a dev-state snapshot lists, as many as a page may register. */
+export const DEV_STATE_CONTROL_LIMIT = 256;
+
+/** The control kinds a dev-state snapshot carries; a page's control of any other kind is left out of it. */
+export const devStateControlKindSchema = z.enum(["action", "select", "toggle", "value", "time", "number", "date"]);
+
+/** One control in a dev-state snapshot: its id, kind and JSON state, never its handler. */
+export const devStateControlSchema = z.object({
+  id: controlIdSchema,
+  kind: devStateControlKindSchema,
+  state: z.json(),
+});
+
+/** One control run in a dev-state snapshot: the control, the input it ran with, when, and who ran it. */
+export const devStateActionSchema = z.object({
+  id: controlIdSchema,
+  input: z.json().optional(),
+  at: timestampSchema,
+  /** `owner` for a run from the page or its Dev sheet, `agent` for one an agent asked for through the daemon. */
+  by: z.enum(["owner", "agent"]),
+});
+
+/** The page's dev clock when the snapshot was taken: the dev time, its offset from the real time (ms), and whether it is frozen. */
+export const devStateClockSchema = z.object({
+  now: timestampSchema,
+  offset: z.number(),
+  frozen: z.boolean(),
+});
+
+/**
+ * The page's dev controls when a comment was made: every control's state and the latest successful runs (and time
+ * runs, which move the clock even when their handler fails), in the order they started, so an agent can replay them
+ * with `run_control` in order on a freshly loaded page and reach the same state. Holds states and inputs only,
+ * never handler code or page data.
+ */
+export const devStateSchema = z.object({
+  controls: z.array(devStateControlSchema).max(DEV_STATE_CONTROL_LIMIT),
+  actions: z.array(devStateActionSchema).max(DEV_STATE_ACTION_LIMIT),
+  clock: devStateClockSchema.optional(),
+});
+
+const screenshotUnavailableReasonSchema = z.string().max(500).refine(isNotBlank, "must not be blank").nullable();
+
+/** Fields shared by a feedback draft and a stored feedback record. */
+const contentFields = {
+  schemaVersion: schemaVersionSchema,
+  pageUrl: pageUrlSchema,
+  target: feedbackTargetSchema.nullable(),
+  activeVariants: activeVariantsSchema,
+  /** Why no screenshot was captured; `null` when one was, or none was attempted. */
+  screenshotUnavailableReason: screenshotUnavailableReasonSchema,
+  /**
+   * Groups feedback the user sent together from the bar's draft tray, so an agent can take it as one unit. Absent on
+   * feedback sent on its own and on feedback from bars that predate batches.
+   */
+  batchId: idSchema.optional(),
+  /**
+   * How many comments the batch holds once it is all sent; with {@link batchId}. The bar posts a batch's comments one
+   * at a time, so an agent that sees fewer items than this knows more are on their way.
+   */
+  batchSize: z.number().int().positive().max(1000).optional(),
+  /** This comment's place in its batch, from 0; a retried comment keeps it, so a duplicate is not counted twice. */
+  batchIndex: z.number().int().nonnegative().max(999).optional(),
+  /** The page's dev controls when the comment was made; absent when the page has none, and from older bars. */
+  devState: devStateSchema.optional(),
+};
+
+const commentFields = { kind: z.literal("comment"), text: nonBlankText };
+/** `choice` is the winning variant; `text` is an optional note. */
+const chooseVariantFields = {
+  kind: z.literal("choose_variant"),
+  text: z.string().max(20_000),
+  choice: activeVariantSchema,
+};
+
+/**
+ * Bar -> daemon: a new feedback item before the daemon assigns ids and status. Sent as the
+ * `feedback` part of a multipart `POST /feedback`, with optional `screenshot` (image/png) and
+ * `evidence` (application/json) file parts. `evidenceWindow` describes the `evidence` part.
+ */
+const draftFields = {
+  evidenceWindow: evidenceWindowSchema.nullable(),
+  /**
+   * Continues a batch the store already holds: the id of a stored record of the same {@link batchId}, which the bar was
+   * told it stored. The daemon checks, as part of the write, that this record is still in its feedback folder with the
+   * same batchId, and otherwise refuses the draft (`batch_changed`) and stores nothing, so a batch is never continued in
+   * a store that was cleared or replaced. Not stored. Absent on a batch's first comment and from bars that predate it.
+   */
+  batchContinues: idSchema.optional(),
+  /**
+   * The bar's id for this draft, the same on every send of it. The daemon files a draft whose attempt it already
+   * stored once, answering with the earlier item: a resend made while the first send was still on its way (its answer
+   * lost) does not file the comment twice. Not stored. Absent from bars that predate it.
+   */
+  attemptId: idSchema.optional(),
+};
+
+export const feedbackDraftSchema = z.discriminatedUnion("kind", [
+  z.object({ ...contentFields, ...commentFields, ...draftFields }),
+  z.object({ ...contentFields, ...chooseVariantFields, ...draftFields }),
+]).superRefine((draft, context) => {
+  if (draft.batchContinues !== undefined && draft.batchId === undefined) {
+    context.addIssue({ code: "custom", path: ["batchContinues"], message: "needs the batchId of the batch it continues" });
+  }
+});
+
+const recordFields = {
+  id: idSchema,
+  screenshot: screenshotAttachmentSchema.nullable(),
+  evidence: evidenceRefSchema.nullable(),
+  replies: z.array(replySchema),
+  status: feedbackStatusSchema,
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+};
+
+/** A stored feedback item with its thread: `.iterbar/feedback/<id>/feedback.json` and daemon responses. */
+export const feedbackSchema = z.discriminatedUnion("kind", [
+  z.object({ ...contentFields, ...commentFields, ...recordFields }),
+  z.object({ ...contentFields, ...chooseVariantFields, ...recordFields }),
+]).superRefine((feedback, context) => {
+  if (feedback.screenshot && feedback.screenshotUnavailableReason !== null) {
+    context.addIssue({
+      code: "custom",
+      path: ["screenshotUnavailableReason"],
+      message: "must be null when a screenshot is attached",
+    });
+  }
+  if (Date.parse(feedback.updatedAt) < Date.parse(feedback.createdAt)) {
+    context.addIssue({ code: "custom", path: ["updatedAt"], message: "must not precede createdAt" });
+  }
+  const ids = [feedback.screenshot?.id, feedback.evidence?.attachment.id].filter(Boolean);
+  if (new Set(ids).size !== ids.length) {
+    context.addIssue({ code: "custom", path: ["evidence", "attachment", "id"], message: "attachment ids must be unique" });
+  }
+  if (new Set(feedback.replies.map((reply) => reply.id)).size !== feedback.replies.length) {
+    context.addIssue({ code: "custom", path: ["replies"], message: "reply ids must be unique" });
+  }
+});
+
+export type FeedbackKind = z.infer<typeof feedbackKindSchema>;
+export type FeedbackStatus = z.infer<typeof feedbackStatusSchema>;
+export type BoundingBox = z.infer<typeof boundingBoxSchema>;
+export type SourceLocation = z.infer<typeof sourceLocationSchema>;
+export type FeedbackTarget = z.infer<typeof feedbackTargetSchema>;
+export type ScreenshotAttachment = z.infer<typeof screenshotAttachmentSchema>;
+export type EvidenceAttachment = z.infer<typeof evidenceAttachmentSchema>;
+export type AttachmentRef = z.infer<typeof attachmentRefSchema>;
+export type EvidenceWindow = z.infer<typeof evidenceWindowSchema>;
+export type EvidenceRef = z.infer<typeof evidenceRefSchema>;
+export type ReplyAuthor = z.infer<typeof replyAuthorSchema>;
+export type Reply = z.infer<typeof replySchema>;
+export type DevStateControlKind = z.infer<typeof devStateControlKindSchema>;
+export type DevStateControl = z.infer<typeof devStateControlSchema>;
+export type DevStateAction = z.infer<typeof devStateActionSchema>;
+export type DevStateClock = z.infer<typeof devStateClockSchema>;
+export type DevState = z.infer<typeof devStateSchema>;
+export type FeedbackDraft = z.infer<typeof feedbackDraftSchema>;
+export type Feedback = z.infer<typeof feedbackSchema>;
+
+/** Formats a {@link SOURCE_ATTRIBUTE} value. */
+export function formatSourceLocation(location: SourceLocation): string {
+  return `${location.path}:${location.line}:${location.column}`;
+}
+
+/** Parses a {@link SOURCE_ATTRIBUTE} value; returns `null` for anything that is not `path:line:column`. */
+export function parseSourceLocation(value: string | null | undefined): SourceLocation | null {
+  const match = /^(.+):(\d+):(\d+)$/.exec(value ?? "");
+  if (!match) return null;
+  const result = sourceLocationSchema.safeParse({ path: match[1], line: Number(match[2]), column: Number(match[3]) });
+  return result.success ? result.data : null;
+}
+
+/**
+ * A version 1 feedback record or draft: its active variants, and the choice of a variant choice, take the version 2
+ * field names. Nothing else is renamed (a comment's extension field named `choice` keeps its fields).
+ */
+function upgradeLegacyFeedback(input: unknown): unknown {
+  const kind = (input as { kind?: unknown } | null)?.kind;
+  return legacyUpgrade.message(input, {
+    activeVariants: legacyUpgrade.each(legacyUpgrade.variantField),
+    ...(kind === "choose_variant" ? { choice: legacyUpgrade.variantField } : {}),
+  });
+}
+
+withLegacyUpgrade(feedbackDraftSchema, upgradeLegacyFeedback);
+withLegacyUpgrade(feedbackSchema, upgradeLegacyFeedback);

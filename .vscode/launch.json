@@ -1,0 +1,18 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Diffpanel Extension",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/products/diffpanel/vscode"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/products/diffpanel/vscode/dist/**/*.js"
+      ],
+      "preLaunchTask": "Build Diffpanel"
+    }
+  ]
+}
+

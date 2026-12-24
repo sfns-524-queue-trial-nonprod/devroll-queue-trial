@@ -1,0 +1,77 @@
+# @iterbar/react
+
+React 18 and 19 bindings for Iterbar.
+
+```tsx
+import { Variants } from "@iterbar/react";
+
+<Variants slot="pricing" variants={{ v1: PricingTable, v2: PricingCards }} default="v1" />;
+<Variants slot="hero" variants={{ a: <Hero tone="calm" />, b: <Hero tone="bold" /> }} default="a" />;
+```
+
+`descriptions` (optional) gives some or all variants a short description,
+at most 160 characters each, that the bar shows under each name:
+`descriptions={{ v1: "Current table", v2: "Cards, plan names first" }}`.
+
+A variant is either a component that takes no props (rendered as
+`<PricingTable />`; function, class, `memo`, `forwardRef` and `lazy`
+components all work) or any React node.
+
+In development (`process.env.NODE_ENV === "development"`), `Variants`
+registers the slot with the page's `@iterbar/variants` registry and renders
+the variant chosen by the `iterbar` URL parameter (`?iterbar=pricing:v2`),
+then local storage, then `default`. The Iterbar bar switches it through
+`window.__ITERBAR__`, and the slot re-renders in place without a reload.
+Switching remounts the slot's content, so variants never share component
+state.
+
+`Variants` adds no wrapper element. In development it renders an empty
+`<template>` before and after the variant, and marks each of the variant's
+top-level elements with `data-iterbar-slot="pricing"`, following elements the
+variant later adds or replaces. HTML and React allow `<template>` inside
+`<p>`, `<ul>`, `<table>`, `<tbody>` and `<tr>`, so a slot of inline text,
+`<li>` or `<tr>` variants stays valid markup and hydrates without errors. A
+variant whose output has no element (plain text, `null`) has nothing to mark.
+The templates are elements, so in development they count for structural
+selectors such as `:first-child`.
+
+Slots can nest. The templates carry `data-iterbar-slot-boundary="start"` and
+`"end"`, and a slot skips everything between a nested slot's templates, so a
+`Variants` rendered at the top level of another slot's variant keeps its own
+marks: each element is marked with the innermost slot that renders it.
+
+With any other `NODE_ENV`, or none, `Variants` renders the `default` variant
+only: no templates, no marks, no registry and no `window.__ITERBAR__`. Server
+and client must agree on development, or hydration reports a mismatch. Your
+bundler must replace `process.env.NODE_ENV`, as it already must for React;
+then a development bundle needs no `process` global in the browser, and a
+production bundle contains none of the development code (the registry, its
+validation and the DOM observers). Without that replacement, `Variants` reads
+the `process` global; when there is none, it behaves as in production.
+
+The entry starts with `"use client"`, so React Server Components (for
+example the Next.js App Router) can import `Variants` and `VariantsProvider`
+and render them as client components. Their props then cross the server to
+client boundary, which carries elements but not server functions or class
+instances: in a Server Component, pass variants as elements
+(`{ v1: <PricingTable />, v2: <PricingCards /> }`) or as components from a
+`"use client"` module, and render `VariantsProvider` inside a client
+component. A client component can pass any of the variant forms above.
+
+Server rendering always renders `default`; after hydration the client
+switches to the selected variant.
+
+An invalid slot or variant name, or a `default` that is not a key of
+`variants`, throws an `invalid_message` error during render in development.
+
+`VariantsProvider` makes the components below it use another registry, for
+example in tests:
+
+```tsx
+import { createVariantsRegistry } from "@iterbar/variants";
+import { VariantsProvider } from "@iterbar/react";
+
+<VariantsProvider registry={createVariantsRegistry()}>{app}</VariantsProvider>;
+```
+
+Tests run against React 19 and, through `test-support/react-18`, React 18.
